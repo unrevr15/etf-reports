@@ -1218,5 +1218,30 @@
 "code": "950260",
 "sector": null,
 "market": "KOSDAQ"
+},
+"넥스아이": {
+"code": "493410",
+"sector": null,
+"market": "KOSDAQ"
+},
+"라온시큐어": {
+"code": "042510",
+"sector": null,
+"market": "KOSDAQ"
+},
+"셀비온": {
+"code": "308430",
+"sector": null,
+"market": "KOSDAQ"
+},
+"엔키AX": {
+"code": "134580",
+"sector": null,
+"market": "KOSDAQ"
+},
+"우리넷": {
+"code": "115440",
+"sector": null,
+"market": "KOSDAQ"
 }
 }
