@@ -1,0 +1,64 @@
+name: 수급방 기관 상위 20 글
+
+# 2026-12-09 사용자: 수급방에 액티브 ETF 글 대신 기관 수급 상위 20 그림.
+# NCP admin_morning.py 가 07:46 KST 에 그림을 워커에 보관해 두고(chanphoto, 텔레그램은 안 부름), 이 잡이 가져가 봇2 로 수급방(TELEGRAM_CHAT_ID2)에 올린다.
+# 워커가 한 번에 한 실행만 가져가게 하므로(claim) 겹쳐 돌아도, 다시 돌려도 같은 날 한 번만 올라간다. 마커 파일을 저장소에 커밋하지 않는다.
+#
+# 스케줄은 UTC 기준 (한국=UTC+9). KST 평일 07:48, 08:10, 08:40 = UTC 일~목 22:48, 23:10, 23:40.
+# 08:40 회차(또는 08:35 이후에 도는 회차)에도 보관된 그림이 없으면 실패로 끝나 알림(저장소 메일, 내 DM)이 간다.
+# GitHub 예약 실행은 지연, 누락이 있었으므로(daily.yml 주석 참고) 급하면 외부 트리거(Apps Script)에서 이 워크플로를 force_send=true 로 깨울 수 있다.
+on:
+  schedule:
+    - cron: "48 22 * * 0-4"   # KST 월~금 07:48
+    - cron: "10 23 * * 0-4"   # KST 월~금 08:10 (재시도)
+    - cron: "40 23 * * 0-4"   # KST 월~금 08:40 (마지막)
+  # 수동 실행은 기본적으로 읽기만 한다(보관 상태, 그림 모양, 봇2 의 수급방 권한 확인). 방에 올리려면 force_send.
+  workflow_dispatch:
+    inputs:
+      force_send:
+        description: "수급방으로 실제 발송(워커에서 가져가 올림. 오늘 이미 올라갔으면 아무것도 안 함)"
+        type: boolean
+        default: false
+      dm_test:
+        description: "점검용: 오늘 보관된 그림을 내 DM 으로만 전송(방 발송 없음, 보관 상태 안 바뀜, force_send 보다 우선)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ins-ch2
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: cloud/send_ins_ch2.py
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 파이썬 라이브러리
+        run: pip install "requests>=2.31"
+
+      - name: 가져가서 수급방에 올리기
+        env:
+          TZ: Asia/Seoul
+          PYTHONUNBUFFERED: "1"
+          TELEGRAM_TOKEN2: ${{ secrets.TELEGRAM_TOKEN2 }}
+          TELEGRAM_CHAT_ID2: ${{ secrets.TELEGRAM_CHAT_ID2 }}
+          TELEGRAM_DM_ID: ${{ secrets.TELEGRAM_DM_ID }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'https://blog-dashboard.memchipdash.workers.dev' }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          # 정규 스케줄은 올린다. 수동 실행은 dm_test 면 DM 점검, force_send 면 올린다, 둘 다 아니면 읽기만(check).
+          INS_MODE: ${{ github.event_name == 'schedule' && 'send' || (inputs.dm_test && 'dm_test' || (inputs.force_send && 'send' || 'check')) }}
+          # 마지막 회차(08:40)는 보관이 없으면 실패로 알린다. 시계로도 판단한다(08:35 이후면 마지막으로 본다).
+          INS_FINAL: ${{ github.event.schedule == '40 23 * * 0-4' }}
+        run: python -u cloud/send_ins_ch2.py
