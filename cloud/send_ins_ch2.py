@@ -165,9 +165,12 @@ def tg_call(cfg: Cfg, http, method: str, data: dict, files=None):
 def tg_send_png(cfg: Cfg, http, chat: str, png: bytes, caption: str):
     """그림 한 장. 사진 한도를 넘으면 문서로, 사진이 모양 문제로 거절되면(400 PHOTO_*, IMAGE_*) 문서로 한 번 더. 분류 결과를 돌려준다."""
     cap = caption[:CAPTION_MAX]
+    data = {"chat_id": chat}
+    if cap.strip():
+        data["caption"] = cap
     as_doc = not photo_ok(png)
     for method, field in ((("sendDocument", "document"),) if as_doc else (("sendPhoto", "photo"), ("sendDocument", "document"))):
-        st, j, ex = tg_call(cfg, http, method, {"chat_id": chat, "caption": cap}, {field: ("ins_top20.png", png, "image/png")})
+        st, j, ex = tg_call(cfg, http, method, dict(data), {field: ("ins_top20.png", png, "image/png")})
         res = classify_tg(st, j, ex)
         if res[0] == "fail" and method == "sendPhoto" and st == 400 and re.search(r"PHOTO_|IMAGE_|dimension|too big|wrong file", res[1], re.I):
             log(f"사진으로는 거절({res[1]}) - 문서로 다시")
@@ -215,8 +218,6 @@ def decode_png(c: dict):
         return png, "png 가 PNG 가 아님"
     if not (0 < len(png) <= PNG_MAX):
         return png, "png 크기가 이상함"
-    if not str(c.get("caption") or "").strip():
-        return png, "설명이 비어 있음"
     return png, None
 
 
@@ -294,7 +295,8 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep) -> int:
             report_done(cfg, http, c, "fail", error="봇2 토큰 또는 채널 id 설정 없음", sleep=sleep)
             return fail_out(cfg, http, "TELEGRAM_TOKEN2 또는 TELEGRAM_CHAT_ID2 설정이 없음")
         attempt += 1
-        res = tg_send_png(cfg, http, cfg.chat, png, str(c.get("caption")))
+        # 12-09 사용자 '밑에 글자 대신 이미지만': 수급방에는 그림만 올린다(보관된 설명 글은 쓰지 않음).
+        res = tg_send_png(cfg, http, cfg.chat, png, "")
         if res[0] == "sent":
             log(f"수급방에 올림(message_id {res[1]})")
             if not report_done(cfg, http, c, "sent", mid=res[1], sleep=sleep):
@@ -336,7 +338,7 @@ def run_dm_test(cfg: Cfg, http, sleep) -> int:
     if bad:
         log(f"보관된 그림이 올릴 수 없는 꼴: {bad}")
         return 1
-    res = tg_send_png(cfg, http, cfg.dm, png, "[점검 DM] 상태 " + str(t.get("state")) + "\n" + str(t.get("caption")))
+    res = tg_send_png(cfg, http, cfg.dm, png, "")                                  # 수급방과 같은 모양(그림만)
     log(f"DM 전송 결과: {res[0]}")
     return 0 if res[0] == "sent" else 1
 
