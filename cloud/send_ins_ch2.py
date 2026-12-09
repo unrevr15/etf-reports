@@ -371,7 +371,20 @@ def run_check(cfg: Cfg, http, sleep) -> int:
         return 1
     st, jm, ex = tg_call(cfg, http, "getChatMember", {"chat_id": cfg.chat, "user_id": me["id"]})
     mem = (jm or {}).get("result") or {}
-    can = mem.get("status") == "creator" or (mem.get("status") == "administrator" and mem.get("can_post_messages") is True)
+    # 채널은 관리자에게 글 올리기 권한이 있어야 하고, 단체방(group, supergroup)은 일반 회원도 올릴 수 있다(방이 회원 글을 막지 않았을 때).
+    # 12-09 첫 check 에서 수급방은 group, 봇2 는 member 였다(이 상태로 ETF 일일 글이 잘 올라가고 있었음).
+    typ, status = chat.get("type"), mem.get("status")
+    if typ == "channel":
+        can = status == "creator" or (status == "administrator" and mem.get("can_post_messages") is True)
+    elif status in ("creator", "administrator"):
+        can = True
+    elif status == "member":
+        perms = chat.get("permissions") or {}
+        can = perms.get("can_send_messages") is not False and perms.get("can_send_photos") is not False
+    elif status == "restricted":
+        can = mem.get("is_member") is not False and mem.get("can_send_messages") is True and mem.get("can_send_photos") is True
+    else:
+        can = False
     # 저장소가 공개라 Actions 로그도 공개다. 방 이름, 봇 이름은 찍지 않는다.
     log(f"수급방 확인: 종류 {chat.get('type')}, 봇2 상태 {mem.get('status')}, 글 올리기 권한 {can}")
     return rc if can else 1
