@@ -79,7 +79,9 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}     # 채널1(색상·가로): @pefscreener
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_TOKEN2: ${{ secrets.TELEGRAM_TOKEN2 }}   # 채널2(무채색·모바일): 신규 방(있을 때만)
-          TELEGRAM_CHAT_ID2: ${{ secrets.TELEGRAM_CHAT_ID2 }}
+          # 2026-12-09 사용자 '수급방에서 액티브etf 글 대신 기관수급상위': 저장소 변수 DAILY_TO_CH2=off 면 수급방(채널2) 일일 글을 보내지 않는다.
+          # 변수가 없거나 off 가 아니면 예전과 같다. 주간 글(weekly.yml)은 이 변수를 보지 않는다. 다시 켜기: gh variable delete DAILY_TO_CH2
+          TELEGRAM_CHAT_ID2: ${{ vars.DAILY_TO_CH2 != 'off' && secrets.TELEGRAM_CHAT_ID2 || '' }}
           # 블로그 대시보드 업로드 (없으면 조용히 건너뜀 — 선택 기능)
           DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'https://blog-dashboard.memchipdash.workers.dev' }}
           DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
