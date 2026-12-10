@@ -169,6 +169,52 @@ def _group_done(ymd, grp):
     """그룹이 이번 잡에서 더 할 일 없음 = 설정된 채널마다 보냈거나(마커) 이번 잡에서 포기."""
     return all(_sent(c[4], ymd, grp) or not _configured(c[0]) or (c[0], grp) in _GAVE_UP for c in CHANNELS)
 
+# ── 그룹 발송 순서 고정 (2026-12-10) ─────────────────────────────
+# 그룹 글이 방에 올라오는 순서가 날마다 달랐다(준비된 그룹부터 바로 나가므로). 이제 GROUP_ORDER 순서로 나간다.
+# 규칙: 어떤 그룹이 보낼 수 있는 상태여도, 순서상 앞선 그룹이 아직 안 끝났으면 ORDER_HOLD_UNTIL(기본 08:00)까지 기다린다.
+#   앞선 그룹이 끝났다 = 마커가 있거나, 이번 잡에서 방금 보냈거나, 포기했다(_group_done). 포기한 그룹은 뒤를 막지 않는다.
+#   보낼 수 있는 상태인데 send_group 이 MAX_SEND_FAIL번 시도하고도 못 끝낸 그룹(한 채널의 렌더 예외 등, 포기 횟수에 안 잡힘)도
+#   뒤를 막지 않는다. 계속 실패하는 그룹 하나가 뒤 세 그룹을 08:00까지 붙잡지 않게 하려는 것이다.
+#   08:00이 지나면(또는 SEND_CLOSE 중 이른 쪽) 대기 없이 예전처럼 준비된 그룹부터 나간다.
+# 설정(모두 환경변수, 없으면 기본값):
+#   GROUP_ORDER=kosdaq,bio,ess,semi   모르는 키는 무시, 빠진 그룹은 REPORT_GROUPS 순서로 뒤에 붙는다
+#   ORDER_HOLD_UNTIL=08:00            "HH:MM", 형식이 틀리면 기본값
+#   GROUP_ORDER_HOLD=off              끄기(off, 0, no, false). 끄면 순서만 적용하고 기다리지 않는다(예전 동작)
+GROUP_ORDER_DEFAULT = "kosdaq,bio,ess,semi"
+ORDER_HOLD_DEFAULT = datetime.time(8, 0)
+
+def group_order():
+    keys = [k for k, _ in P.REPORT_GROUPS]
+    def pick(raw):
+        out = []
+        for k in raw.split(","):
+            k = k.strip()
+            if k in keys and k not in out: out.append(k)
+        return out
+    out = pick(os.getenv("GROUP_ORDER") or "") or pick(GROUP_ORDER_DEFAULT)
+    return out + [k for k in keys if k not in out]
+
+def order_hold_until():
+    t = ORDER_HOLD_DEFAULT
+    try:
+        h, m = os.getenv("ORDER_HOLD_UNTIL", "").strip().split(":")
+        t = datetime.time(int(h), int(m))
+    except Exception:
+        pass
+    return min(t, SEND_CLOSE)   # 마감 뒤까지 붙잡지 않는다
+
+def order_hold_on():
+    return os.getenv("GROUP_ORDER_HOLD", "").strip().lower() not in ("off", "0", "no", "false")
+
+def _order_waits(ymd, grp, keys, now_t):
+    """grp 가 기다려야 하는 앞선 그룹 목록. 비어 있으면 지금 보내도 된다."""
+    if not order_hold_on() or now_t >= order_hold_until():
+        return []
+    return [e for e in keys[:keys.index(grp)] if not _group_done(ymd, e) and _TRIES.get(e, 0) < MAX_SEND_FAIL]
+
+_TRIES = {}   # 그룹 -> 이번 잡에서 send_group 을 부른 횟수(보낼 수 있는 상태에서만 센다)
+_HELD = {}   # 그룹 -> 마지막으로 로그에 남긴 대기 대상(상태가 바뀔 때만 한 줄)
+
 def _group_payload(ctx, grp):
     label = P.REPORT_LABEL[grp]
     gs = [g for g in ctx["groups"] if g.get("grp") == grp]
@@ -220,15 +266,23 @@ def wait_and_send(ctx, today):
     재수집은 증분이라 이미 캡처된 ETF는 다시 받지 않는다(대기 중인 것만 재시도)."""
     import time
     ymd = today.strftime("%Y%m%d")
-    keys = [k for k, _ in P.REPORT_GROUPS]
+    keys = group_order()
     t0 = datetime.datetime.now()
     while True:
         todo = [k for k in keys if not _group_done(ymd, k)]
-        for k in todo:   # keys 순서 = 코스닥, 반도체, 바이오, ESS. 같은 회차에 여럿이 준비되면 이 순서로 나간다(준비 안 된 그룹을 기다리지 않음)
+        for k in todo:   # keys 순서 = GROUP_ORDER. 앞선 그룹이 안 끝났으면 ORDER_HOLD_UNTIL 까지 보류(위 설명)
             st = _send_state(ctx, k)
             if _can_send(st):
+                waits = _order_waits(ymd, k, keys, datetime.datetime.now().time())
+                if waits:
+                    if _HELD.get(k) != waits:
+                        _HELD[k] = list(waits)
+                        log(f"  [순서] {P.REPORT_LABEL[k]} 보류: 앞선 {', '.join(P.REPORT_LABEL[w] for w in waits)} 대기, {order_hold_until():%H:%M}까지")
+                    continue
+                _HELD.pop(k, None)
                 if st["deg_hit"]:
                     log(f"  [열화] 연속 {DEGRADE_AFTER}거래일 결측 → 완결 판정 제외: {', '.join(sorted(st['deg_hit']))}")
+                _TRIES[k] = _TRIES.get(k, 0) + 1
                 send_group(ctx, k)
         todo = [k for k in todo if not _group_done(ymd, k)]
         if not todo:
