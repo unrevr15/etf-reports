@@ -109,3 +109,43 @@ jobs:
           # snapshots.json 도 같이 남긴다 — 없으면 러너가 매번 빈 스냅샷으로 시작해 증분 캡처가 무의미해진다.
           # 대기열에 섰던 회차는 낡은 커밋 위에서 돌므로 최신 origin/main 위에 다시 얹고 스냅샷은 합집합으로 합친다.
           python cloud/commit_push.py
+
+  # 2026-12-11 수급방 기관 상위 20 그림을 매일 확실히 올린다.
+  # 문제: ins_ch2.yml 의 GitHub 예약(07:48, 08:10, 08:40)이 거의 안 떠서 12-11 아침에 안 올라갔다.
+  # 이 잡은 매일 07:05 에 Apps Script 가 morning=true 로 깨우는 이 워크플로 회차에 같이 실린다(10-22 부터 12-11 까지 평일 37일 한 번도 안 빠짐, 조사 기록은 README).
+  # NCP 가 07:07 쯤(서버 예약 제안) 워커에 보관하는 그림을 30초마다 확인해, 생기면 가져가(claim) 봇2 로 수급방에 올리고 알린다(done).
+  # 위 run 잡과 따로 돈다(서로 기다리지 않는다). ETF 리포트 발송, 순서 고정(GROUP_ORDER)과 상관없다.
+  # 같은 날 두 번 올라가지 않는다: 워커 상태가 sent 이면 ins_ch2.yml(예약, 수동)이 뒤늦게 떠도 "오늘 이미 올라감"으로 끝난다.
+  # 08:35 까지 보관이 없으면 실패로 끝나 알림(저장소 메일, 관리자 DM)이 간다. 수급방 글만 끄려면 이 잡의 if 를 false 로 바꾸거나 서버에서 ADM_CHANNEL_SUPPLY=off.
+  ins:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.morning }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: cloud/send_ins_ch2.py
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 파이썬 라이브러리
+        run: pip install "requests>=2.31"
+
+      - name: 수급방 기관 상위 20 (보관될 때까지 기다렸다 올리기)
+        env:
+          TZ: Asia/Seoul
+          PYTHONUNBUFFERED: "1"
+          # ins_ch2.yml 과 같은 비밀, 변수 이름. 수급방은 run 잡의 DAILY_TO_CH2 스위치를 받지 않는다(그 스위치는 ETF 글만 막는다).
+          TELEGRAM_TOKEN2: ${{ secrets.TELEGRAM_TOKEN2 }}
+          TELEGRAM_CHAT_ID2: ${{ secrets.TELEGRAM_CHAT_ID2 }}
+          TELEGRAM_DM_ID: ${{ secrets.TELEGRAM_DM_ID }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'https://blog-dashboard.memchipdash.workers.dev' }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          INS_MODE: send
+          INS_WAIT: "1"
+        run: python -u cloud/send_ins_ch2.py
