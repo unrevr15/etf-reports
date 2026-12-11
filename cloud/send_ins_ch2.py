@@ -10,6 +10,7 @@
   dm_test  점검: 오늘 보관된 그림을 내 DM(TELEGRAM_DM_ID)으로만 보낸다. 가져가지 않고(상태 안 바뀜) 방에는 안 나간다.
   check    읽기만: 보관 상태와 그림 모양, 봇2 의 수급방 권한(getChat, getChatMember)을 본다. 아무것도 올리지 않고 상태도 안 바꾼다.
 
+  (환경 변수 INS_WAIT=1 이면 send 모드에서 보관이 아직 없을 때 KST 08:35 까지 30초마다 다시 본다. 매일 07:05 에 깨워지는 daily.yml 의 ins 잡이 쓴다, 2026-12-11)
 끝 코드: 0 = 할 일 없음 또는 올림, 1 = 사람이 봐야 함(못 올림, 갔는지 모름, 08:35 이후인데 보관이 없음, 설정 없음). 1 이면 내 DM 에도 한 줄(TELEGRAM_DM_ID 가 있을 때).
 비밀 값(토큰)은 로그, 워커 보고, DM 어디에도 찍지 않는다(찍을 글은 safe() 로 가린다).
 """
@@ -30,6 +31,8 @@ UA = "etf-reports-ins-ch2/1"
 KST = dt.timezone(dt.timedelta(hours=9))
 FINAL_MIN = 8 * 60 + 35          # KST 08:35 이후에도 보관이 없으면 사람이 봐야 한다
 LEASE_SEC = 300
+POLL_SEC = 30                    # INS_WAIT 모드: 보관이 생겼는지 다시 보는 간격(보관이 없을 때 claim 은 읽기만 한다)
+WAIT_MAX_POLLS = 400             # 시계가 이상해도 끝나게 하는 상한(08:35 까지 30초 간격이면 약 180번)
 SEND_TRIES = 3                   # 분명히 안 갔을 때(429, 연결 전 실패) 한 실행 안에서 최대 시도
 PNG_MAX = 10 * 1024 * 1024
 CAPTION_MAX = 1024
@@ -65,6 +68,7 @@ class Cfg:
         self.dm = g("TELEGRAM_DM_ID")
         self.mode = (g("INS_MODE") or "send").lower()
         self.final = g("INS_FINAL").lower() in ("1", "true", "yes")
+        self.wait = g("INS_WAIT").lower() in ("1", "true", "yes")
         _SECRETS[:] = [self.wtok, self.tok]
 
 
@@ -241,17 +245,39 @@ def report_done(cfg, http, c: dict, result: str, mid=None, error: str = "", slee
     return False
 
 
-def run_send(cfg: Cfg, http, now: dt.datetime, sleep) -> int:
+def minutes_of(t: dt.datetime) -> int:
+    return t.hour * 60 + t.minute
+
+
+def run_send(cfg: Cfg, http, now: dt.datetime, sleep, clock=None) -> int:
     off = is_off_day(cfg, http, now, sleep)
     if off:
         log(f"오늘은 {'주말' if off == 'weekend' else '휴장일'} - 올리지 않음")
         return 0
-    final = cfg.final or (now.hour * 60 + now.minute >= FINAL_MIN)
+    final = cfg.final or (minutes_of(now) >= FINAL_MIN)
     attempt = 0
     busy_waits = 0
+    polls = 0
+
+    def keep_waiting(why: str) -> bool:
+        """INS_WAIT 모드에서 08:35 전이면 잠깐 자고 True(다시 가져와 본다). 08:35 가 되면 final 을 켜고 한 번 더 본다."""
+        nonlocal final, polls
+        if not cfg.wait or final:
+            return False
+        polls += 1
+        cur = (clock or kst_now)()
+        if polls > WAIT_MAX_POLLS or minutes_of(cur) >= FINAL_MIN:
+            final = True
+            return True                      # 마지막으로 한 번 더 가져와 본다(final 이라 없으면 알림)
+        if polls == 1 or polls % 20 == 0:
+            log(f"{why} - {POLL_SEC}초마다 다시 봄(KST 08:35 까지, {polls}번째)")
+        sleep(POLL_SEC)
+        return True
     while True:
         st, c = worker(cfg, http, "POST", "/api/ingest/chanstash/claim", {"channel": CHANNEL, "lease_sec": LEASE_SEC}, sleep=sleep)
         if st != 200 or not c or not c.get("ok"):
+            if (st == 0 or st >= 500) and keep_waiting(f"워커가 잠깐 응답하지 않음(HTTP {st})"):
+                continue
             return fail_out(cfg, http, f"워커에서 가져오지 못함(HTTP {st}{', 업로드 키 확인' if st == 401 else ''})")
         state = c.get("state")
         log(f"보관 상태: {state} (rev {c.get('rev')})")
@@ -260,7 +286,9 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep) -> int:
             return 0
         if state == "none":
             if final:
-                return fail_out(cfg, http, "KST 08:35 이후인데 오늘 보관된 기관 상위 20 그림이 없음(NCP 07:46 작업 확인)")
+                return fail_out(cfg, http, "KST 08:35 이후인데 오늘 보관된 기관 상위 20 그림이 없음(NCP 아침 보관 작업 확인)")
+            if keep_waiting("아직 보관된 그림이 없음"):
+                continue
             log("아직 보관된 그림이 없음 - 다음 회차에 다시 본다")
             return 0
         if state == "busy":
@@ -274,6 +302,8 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep) -> int:
                 continue
             if final:
                 return fail_out(cfg, http, f"마지막 회차인데 임대가 계속 남아 있어 못 가져옴(상태 busy, {ra}초). 수급방을 확인하고 필요하면 워커 reset")
+            if keep_waiting(f"다른 실행이 올리는 중(약 {ra}초 뒤 임대 끝)"):
+                continue
             log(f"다른 실행이 올리는 중(약 {ra}초 뒤 임대 끝) - 이 실행은 건너뜀")
             return 0
         if state == "unknown":
@@ -392,8 +422,10 @@ def run_check(cfg: Cfg, http, sleep) -> int:
     return rc if can else 1
 
 
-def main(env=None, http=requests, now=None, sleep=time.sleep) -> int:
+def main(env=None, http=requests, now=None, sleep=time.sleep, clock=None) -> int:
     cfg = Cfg(env if env is not None else os.environ)
+    if clock is None and now is not None:
+        clock = (lambda t=now: t)    # 시험에서 시작 시각만 주고 시계를 안 넘기면 멈춘 시계(WAIT_MAX_POLLS 가 끝을 보장). 운영은 now 를 안 주므로 진짜 시계
     now = now or kst_now()
     if not (cfg.base and cfg.wtok):
         log("DASHBOARD_URL 또는 DASHBOARD_TOKEN 이 없음")
@@ -406,7 +438,7 @@ def main(env=None, http=requests, now=None, sleep=time.sleep) -> int:
     if cfg.mode != "send":
         log(f"모르는 모드 {cfg.mode}")
         return 1
-    return run_send(cfg, http, now, sleep)
+    return run_send(cfg, http, now, sleep, clock)
 
 
 if __name__ == "__main__":
