@@ -1243,5 +1243,45 @@
 "code": "115440",
 "sector": null,
 "market": "KOSDAQ"
+},
+"비엠티": {
+"code": "086670",
+"sector": null,
+"market": "KOSDAQ"
+},
+"아우토크립트": {
+"code": "331740",
+"sector": null,
+"market": "KOSDAQ"
+},
+"에스투더블유": {
+"code": "488280",
+"sector": null,
+"market": "KOSDAQ"
+},
+"엑스게이트": {
+"code": "356680",
+"sector": null,
+"market": "KOSDAQ"
+},
+"지니언스": {
+"code": "263860",
+"sector": null,
+"market": "KOSDAQ"
+},
+"카페24": {
+"code": "042000",
+"sector": null,
+"market": "KOSDAQ"
+},
+"툴젠": {
+"code": "199800",
+"sector": null,
+"market": "KOSDAQ"
+},
+"한라캐스트": {
+"code": "125490",
+"sector": null,
+"market": "KOSDAQ"
 }
 }
