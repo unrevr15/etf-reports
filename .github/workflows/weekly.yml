@@ -52,7 +52,9 @@ jobs:
           # 발송처 on/off — 1이면 보냄
           # 정규 스케줄(토 09:00)이거나 force_send 켰을 때만 방으로. 그 외 수동실행은 DM만.
           WEEKLY_TO_CH1: ${{ (github.event_name == 'schedule' || inputs.force_send) && '1' || '0' }}
-          WEEKLY_TO_CH2: ${{ (github.event_name == 'schedule' || inputs.force_send) && '1' || '0' }}
+          # 2026-12-14 사용자 '액티브 etf는 수급방에서는 안 나오게': 저장소 변수 WEEKLY_TO_CH2=off 면 수급방(채널2)에 주간 글을 보내지 않는다.
+          # 변수가 없거나 off 가 아니면 예전과 같다. 다시 켜기: gh variable delete WEEKLY_TO_CH2
+          WEEKLY_TO_CH2: ${{ vars.WEEKLY_TO_CH2 != 'off' && (github.event_name == 'schedule' || inputs.force_send) && '1' || '0' }}
           WEEKLY_TO_DM:  ${{ (github.event_name == 'schedule' || inputs.force_send) && '0' || '1' }}
         run: python analysis_20d/weekly_run.py
 
