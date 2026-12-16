@@ -149,3 +149,20 @@ jobs:
           INS_MODE: send
           INS_WAIT: "1"
         run: python -u cloud/send_ins_ch2.py
+
+      # 2026-12-17 사용자 '수급방에 외국인 나오게': 기관 다음에 외국인 상위 20(NCP 가 같은 07:06 실행에서 기관 바로 뒤에 보관, 워커 키 supply_frgn).
+      # 기관 단계가 실패해도 돈다. 서버에서 ADM_CHANNEL_SUPPLY_FRGN=off 로 끄면 08:35 까지 기다린 뒤 실패 알림이 가므로 이 단계도 같이 지운다.
+      - name: 수급방 외국인 상위 20 (기관 다음)
+        if: ${{ !cancelled() }}
+        env:
+          TZ: Asia/Seoul
+          PYTHONUNBUFFERED: "1"
+          TELEGRAM_TOKEN2: ${{ secrets.TELEGRAM_TOKEN2 }}
+          TELEGRAM_CHAT_ID2: ${{ secrets.TELEGRAM_CHAT_ID2 }}
+          TELEGRAM_DM_ID: ${{ secrets.TELEGRAM_DM_ID }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'https://blog-dashboard.memchipdash.workers.dev' }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          INS_MODE: send
+          INS_WAIT: "1"
+          INS_CHANNEL: supply_frgn
+        run: python -u cloud/send_ins_ch2.py

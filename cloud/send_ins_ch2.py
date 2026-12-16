@@ -11,6 +11,7 @@
   check    읽기만: 보관 상태와 그림 모양, 봇2 의 수급방 권한(getChat, getChatMember)을 본다. 아무것도 올리지 않고 상태도 안 바꾼다.
 
   (환경 변수 INS_WAIT=1 이면 send 모드에서 보관이 아직 없을 때 KST 08:35 까지 30초마다 다시 본다. 매일 07:05 에 깨워지는 daily.yml 의 ins 잡이 쓴다, 2026-12-11)
+  (환경 변수 INS_CHANNEL=supply_frgn 이면 외국인 상위 20 그림(워커 보관 키 supply_frgn)을 같은 방식으로 올린다. 없으면 supply(기관). 2026-12-17 사용자 '수급방에 외국인 나오게')
 끝 코드: 0 = 할 일 없음 또는 올림, 1 = 사람이 봐야 함(못 올림, 갔는지 모름, 08:35 이후인데 보관이 없음, 설정 없음). 1 이면 내 DM 에도 한 줄(TELEGRAM_DM_ID 가 있을 때).
 비밀 값(토큰)은 로그, 워커 보고, DM 어디에도 찍지 않는다(찍을 글은 safe() 로 가린다).
 """
@@ -26,7 +27,7 @@ import time
 
 import requests
 
-CHANNEL = "supply"
+CHANNELS = {"supply": "기관 상위 20", "supply_frgn": "외국인 상위 20"}   # 워커 보관 키 -> 알림에 쓰는 이름. INS_CHANNEL 로 고른다(기본 supply)
 UA = "etf-reports-ins-ch2/1"
 KST = dt.timezone(dt.timedelta(hours=9))
 FINAL_MIN = 8 * 60 + 35          # KST 08:35 이후에도 보관이 없으면 사람이 봐야 한다
@@ -69,6 +70,8 @@ class Cfg:
         self.mode = (g("INS_MODE") or "send").lower()
         self.final = g("INS_FINAL").lower() in ("1", "true", "yes")
         self.wait = g("INS_WAIT").lower() in ("1", "true", "yes")
+        self.channel = g("INS_CHANNEL") or "supply"
+        self.what = CHANNELS.get(self.channel, "")
         _SECRETS[:] = [self.wtok, self.tok]
 
 
@@ -227,7 +230,7 @@ def decode_png(c: dict):
 
 def report_done(cfg, http, c: dict, result: str, mid=None, error: str = "", sleep=time.sleep) -> bool:
     """워커에 결과 보고. 올라간 뒤의 보고(sent)는 못 하면 중복 위험이라 오래 시도한다."""
-    body = {"channel": CHANNEL, "claim_id": c.get("claim_id"), "h": c.get("h"), "result": result}
+    body = {"channel": cfg.channel, "claim_id": c.get("claim_id"), "h": c.get("h"), "result": result}
     if mid is not None:
         body["message_id"] = mid
     if error:
@@ -274,7 +277,7 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep, clock=None) -> int:
         sleep(POLL_SEC)
         return True
     while True:
-        st, c = worker(cfg, http, "POST", "/api/ingest/chanstash/claim", {"channel": CHANNEL, "lease_sec": LEASE_SEC}, sleep=sleep)
+        st, c = worker(cfg, http, "POST", "/api/ingest/chanstash/claim", {"channel": cfg.channel, "lease_sec": LEASE_SEC}, sleep=sleep)
         if st != 200 or not c or not c.get("ok"):
             if (st == 0 or st >= 500) and keep_waiting(f"워커가 잠깐 응답하지 않음(HTTP {st})"):
                 continue
@@ -286,7 +289,7 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep, clock=None) -> int:
             return 0
         if state == "none":
             if final:
-                return fail_out(cfg, http, "KST 08:35 이후인데 오늘 보관된 기관 상위 20 그림이 없음(NCP 아침 보관 작업 확인)")
+                return fail_out(cfg, http, f"KST 08:35 이후인데 오늘 보관된 {cfg.what} 그림이 없음(NCP 아침 보관 작업 확인)")
             if keep_waiting("아직 보관된 그림이 없음"):
                 continue
             log("아직 보관된 그림이 없음 - 다음 회차에 다시 본다")
@@ -347,7 +350,7 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep, clock=None) -> int:
 
 def fail_out(cfg: Cfg, http, why: str) -> int:
     log("실패: " + why)
-    dm_alert(cfg, http, "수급방 기관 상위 20 글: " + why)
+    dm_alert(cfg, http, f"수급방 {cfg.what or cfg.channel} 글: " + why)
     return 1
 
 
@@ -355,7 +358,7 @@ def run_dm_test(cfg: Cfg, http, sleep) -> int:
     if not (cfg.tok and cfg.dm):
         log("TELEGRAM_TOKEN2 또는 TELEGRAM_DM_ID 가 없음")
         return 1
-    st, j = worker(cfg, http, "GET", f"/api/ingest/chanstash?channel={CHANNEL}&png=1", sleep=sleep)
+    st, j = worker(cfg, http, "GET", f"/api/ingest/chanstash?channel={cfg.channel}&png=1", sleep=sleep)
     if st != 200 or not j:
         log(f"워커에서 읽지 못함(HTTP {st})")
         return 1
@@ -375,7 +378,7 @@ def run_dm_test(cfg: Cfg, http, sleep) -> int:
 
 def run_check(cfg: Cfg, http, sleep) -> int:
     rc = 0
-    st, j = worker(cfg, http, "GET", f"/api/ingest/chanstash?channel={CHANNEL}&png=1", sleep=sleep)
+    st, j = worker(cfg, http, "GET", f"/api/ingest/chanstash?channel={cfg.channel}&png=1", sleep=sleep)
     if st != 200 or not j:
         log(f"워커 읽기 실패 HTTP {st}")
         rc = 1
@@ -430,7 +433,10 @@ def main(env=None, http=requests, now=None, sleep=time.sleep, clock=None) -> int
     if not (cfg.base and cfg.wtok):
         log("DASHBOARD_URL 또는 DASHBOARD_TOKEN 이 없음")
         return fail_out(cfg, http, "워커 주소 또는 업로드 키 설정이 없음") if cfg.mode == "send" else 1
-    log(f"모드 {cfg.mode}")
+    if cfg.channel not in CHANNELS:
+        log(f"모르는 INS_CHANNEL {cfg.channel!r}(가능: {', '.join(CHANNELS)})")
+        return 1
+    log(f"모드 {cfg.mode}, 보관 키 {cfg.channel}({cfg.what})")
     if cfg.mode == "dm_test":
         return run_dm_test(cfg, http, sleep)
     if cfg.mode == "check":
