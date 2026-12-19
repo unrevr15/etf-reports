@@ -1283,5 +1283,50 @@
 "code": "125490",
 "sector": null,
 "market": "KOSDAQ"
+},
+"네오오토": {
+"code": "212560",
+"sector": null,
+"market": "KOSDAQ"
+},
+"뉴로메카": {
+"code": "348340",
+"sector": null,
+"market": "KOSDAQ"
+},
+"로체시스템즈": {
+"code": "071280",
+"sector": null,
+"market": "KOSDAQ"
+},
+"매드업": {
+"code": "0039P0",
+"sector": null,
+"market": "KOSDAQ"
+},
+"세미파이브": {
+"code": "490470",
+"sector": null,
+"market": "KOSDAQ"
+},
+"에스오에스랩": {
+"code": "464080",
+"sector": null,
+"market": "KOSDAQ"
+},
+"오파스넷": {
+"code": "173130",
+"sector": null,
+"market": "KOSDAQ"
+},
+"카나프테라퓨틱스": {
+"code": "0082N0",
+"sector": null,
+"market": "KOSDAQ"
+},
+"하이젠알앤엠": {
+"code": "160190",
+"sector": null,
+"market": "KOSDAQ"
 }
 }
