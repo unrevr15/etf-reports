@@ -166,3 +166,35 @@ jobs:
           INS_WAIT: "1"
           INS_CHANNEL: supply_frgn
         run: python -u cloud/send_ins_ch2.py
+
+      # 2026-12-22 사용자 '코스닥 외인기관 상위와 같이 코스피도 만들어서 똑같이 올려': 코스피 두 장(NCP 가 07:07 에 보관, 워커 키 supply_kospi, supply_kospi_frgn).
+      # 앞 단계가 실패해도 돈다. 코스닥용 스위치(ADM_CHANNEL_SUPPLY 등)는 코스피에 안 먹는다. 서버에서 ADM_CHANNEL_KOSPI=off 로 끄면 08:35 까지 기다린 뒤 실패 알림이 가므로 이 두 단계도 같이 지운다.
+      - name: 수급방 코스피 기관 상위 20
+        if: ${{ !cancelled() }}
+        env:
+          TZ: Asia/Seoul
+          PYTHONUNBUFFERED: "1"
+          TELEGRAM_TOKEN2: ${{ secrets.TELEGRAM_TOKEN2 }}
+          TELEGRAM_CHAT_ID2: ${{ secrets.TELEGRAM_CHAT_ID2 }}
+          TELEGRAM_DM_ID: ${{ secrets.TELEGRAM_DM_ID }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'https://blog-dashboard.memchipdash.workers.dev' }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          INS_MODE: send
+          INS_WAIT: "1"
+          INS_CHANNEL: supply_kospi
+        run: python -u cloud/send_ins_ch2.py
+
+      - name: 수급방 코스피 외국인 상위 20
+        if: ${{ !cancelled() }}
+        env:
+          TZ: Asia/Seoul
+          PYTHONUNBUFFERED: "1"
+          TELEGRAM_TOKEN2: ${{ secrets.TELEGRAM_TOKEN2 }}
+          TELEGRAM_CHAT_ID2: ${{ secrets.TELEGRAM_CHAT_ID2 }}
+          TELEGRAM_DM_ID: ${{ secrets.TELEGRAM_DM_ID }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'https://blog-dashboard.memchipdash.workers.dev' }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          INS_MODE: send
+          INS_WAIT: "1"
+          INS_CHANNEL: supply_kospi_frgn
+        run: python -u cloud/send_ins_ch2.py

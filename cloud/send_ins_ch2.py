@@ -11,7 +11,8 @@
   check    읽기만: 보관 상태와 그림 모양, 봇2 의 수급방 권한(getChat, getChatMember)을 본다. 아무것도 올리지 않고 상태도 안 바꾼다.
 
   (환경 변수 INS_WAIT=1 이면 send 모드에서 보관이 아직 없을 때 KST 08:35 까지 30초마다 다시 본다. 매일 07:05 에 깨워지는 daily.yml 의 ins 잡이 쓴다, 2026-12-11)
-  (환경 변수 INS_CHANNEL=supply_frgn 이면 외국인 상위 20 그림(워커 보관 키 supply_frgn)을 같은 방식으로 올린다. 없으면 supply(기관). 2026-12-17 사용자 '수급방에 외국인 나오게')
+  (환경 변수 INS_CHANNEL=supply_frgn 이면 외국인 상위 20 그림(워커 보관 키 supply_frgn)을 같은 방식으로 올린다. 없으면 supply(기관). 2026-12-17 사용자 '수급방에 외국인 나오게'.
+   supply_kospi, supply_kospi_frgn 이면 코스피 기관, 외국인 상위 20. 2026-12-22 사용자 '코스피도 만들어서 똑같이 올려')
 끝 코드: 0 = 할 일 없음 또는 올림, 1 = 사람이 봐야 함(못 올림, 갔는지 모름, 08:35 이후인데 보관이 없음, 설정 없음). 1 이면 내 DM 에도 한 줄(TELEGRAM_DM_ID 가 있을 때).
 비밀 값(토큰)은 로그, 워커 보고, DM 어디에도 찍지 않는다(찍을 글은 safe() 로 가린다).
 """
@@ -27,7 +28,8 @@ import time
 
 import requests
 
-CHANNELS = {"supply": "기관 상위 20", "supply_frgn": "외국인 상위 20"}   # 워커 보관 키 -> 알림에 쓰는 이름. INS_CHANNEL 로 고른다(기본 supply)
+CHANNELS = {"supply": "기관 상위 20", "supply_frgn": "외국인 상위 20",
+            "supply_kospi": "코스피 기관 상위 20", "supply_kospi_frgn": "코스피 외국인 상위 20"}   # 워커 보관 키 -> 알림에 쓰는 이름. INS_CHANNEL 로 고른다(기본 supply)
 UA = "etf-reports-ins-ch2/1"
 KST = dt.timezone(dt.timedelta(hours=9))
 FINAL_MIN = 8 * 60 + 35          # KST 08:35 이후에도 보관이 없으면 사람이 봐야 한다
