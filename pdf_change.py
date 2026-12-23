@@ -9,6 +9,7 @@ curl 차단 사이트(PLUS/UNICORN/RISE/DB)는 헤드드 Selenium fetcher로 추
 """
 import sys, os, csv, json, time, requests
 from datetime import datetime, date, timedelta
+import stock_names as SN   # 회사 이름이 바뀐 종목 잇기(2026-12-23)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SNAP_FILE = os.path.join(BASE, "snapshots.json")
@@ -1056,7 +1057,7 @@ def krx_kosdaq_volumes(ymd):
                      {"AUTH_KEY": key, "basDd": ymd}).get("OutBlock_1", [])
     m = {}
     for it in items:
-        try: m[it["ISU_NM"].strip()] = float(str(it["ACC_TRDVOL"]).replace(",", ""))
+        try: m[SN.now(it["ISU_NM"].strip())] = float(str(it["ACC_TRDVOL"]).replace(",", ""))
         except (ValueError, KeyError, TypeError): pass
     _KRX_VOL_CACHE[ymd] = m
     return m
@@ -1091,7 +1092,7 @@ def last_held(kk, before_ymd, nm, max_back=30, max_gap=30):
         try:
             if datetime.strptime(ymd, "%Y%m%d").date() < lim: break
         except ValueError: continue
-        v = (kk.get(ymd) or {}).get(nm)
+        v = SN.current(kk.get(ymd) or {}).get(nm)
         if v is None: continue
         q = _qp(v)[0]
         if q > 0: return ymd, q
@@ -1108,7 +1109,7 @@ def krx_kosdaq_prices():
                          {"AUTH_KEY": key, "basDd": d}).get("OutBlock_1", [])
         if items:
             for it in items:
-                try: _KRX_PX_CACHE[it["ISU_NM"].strip()] = float(str(it["TDD_CLSPRC"]).replace(",", ""))
+                try: _KRX_PX_CACHE[SN.now(it["ISU_NM"].strip())] = float(str(it["TDD_CLSPRC"]).replace(",", ""))
                 except (ValueError, KeyError): pass
             break
     return _KRX_PX_CACHE
@@ -1121,13 +1122,14 @@ def _qp(v):
 
 def _px(nm, primary):
     """종가: 운용사 평가금액 우선, 없으면 KRX 코스닥 종가 fallback."""
-    return primary if primary else krx_kosdaq_prices().get(nm)
+    return primary if primary else krx_kosdaq_prices().get(SN.now(nm))
 
 def _basket_total(m):
     """맵의 1CU 총평가액(종가 fallback 포함) — 보유비중 분모."""
     return sum(q * pr for q, pr in ((qp[0], _px(nm, qp[1])) for nm, qp in ((k, _qp(v)) for k, v in m.items())) if pr)
 
 def diff(tmap, pmap):
+    tmap, pmap = SN.current(tmap), SN.current(pmap)   # 이름만 바뀐 종목이 편출·신규편입으로 나오지 않게
     Tt = _basket_total(tmap); Tp = _basket_total(pmap)   # 당일·전일 총평가액(보유비중 분모)
     rows = []
     for nm in set(tmap) | set(pmap):
@@ -1197,6 +1199,7 @@ def run(today=None, weekly=True):
         print(f"[{today}] 휴장일 — 스킵"); return
     t_ymd = today.strftime("%Y%m%d")
     prev = prev_trading_day(today); p_ymd = prev.strftime("%Y%m%d")
+    SN.refresh()
     snap = load_snap()
     print(f"=== PDF 변화(증분): 당일 {today} vs 전영업일 {prev} ===")
     for e in ETFS:

@@ -5,14 +5,14 @@
   같은 concurrency 그룹에서 대기열에 섰던 회차는 '생성 시점'의 커밋을 checkout 한다. 기다리는 동안
   앞 회차가 push 하면 이 회차의 push 는 non-fast-forward 로 거부되고(2026-10-21 #707), 그 회차의
   캡처·리포트·발송 마커가 통째로 사라진다.
-방법: 이번 실행이 바꾼 파일(reports/·snapshots.json)을 따로 떠 둔다 → 최신 origin/main 으로 맞춘다 →
+방법: 이번 실행이 바꾼 파일(reports/·snapshots.json·stock_codes.json)을 따로 떠 둔다 → 최신 origin/main 으로 맞춘다 →
   다시 얹는다. snapshots.json 은 한 줄짜리 JSON 이라 git 병합이 통째로 충돌하므로 직접 합집합
   (ETF·날짜별, 같은 날짜는 이번 실행 우선)으로 합친다. push 가 또 거부되면(그 사이 다른 push) 처음부터 재시도.
 """
 import json, os, shutil, subprocess, sys, tempfile, time
 from datetime import datetime
 
-PATHS = ("reports", "snapshots.json")
+PATHS = ("reports", "snapshots.json", "stock_codes.json")
 TRIES = 4
 
 

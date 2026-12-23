@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.dirname(HERE)
 sys.path.insert(0, APP); sys.path.insert(0, HERE)
 import pdf_change as P
+import stock_names as SN
 
 KEEP_DAYS = 30          # 캐시에 보관할 최대 영업일 수
 CMP_DAYS = 5            # 덤벨 비교 구간(그 주 5영업일)
@@ -39,6 +40,7 @@ def prune():
     need = {nm for eid in pdf for y in pdf[eid] for nm in (pdf[eid][y] or {})}
     import analyze   # 그룹 스냅샷(일일 리포트) 종목도 포함
     need |= {nm for k, d in analyze.SNAP.items() for y in d if y in keep for nm in (d[y] or {})}
+    need |= {old for old, new in SN.aliases().items() if new in need}   # 종가 파일에는 옛 이름으로 적힌 날이 있다
     px = {y: {k: v for k, v in m.items() if k in need} for y, m in px.items() if y in keep}
     with open(pxf, "w", encoding="utf-8") as fp: json.dump(px, fp, ensure_ascii=False)
     log(f"캐시 정리, 보관 {len(keep)}영업일, 종가 {len(need)}종목")

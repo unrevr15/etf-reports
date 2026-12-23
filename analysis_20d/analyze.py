@@ -11,6 +11,7 @@ from collections import defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import pdf_change as P
+import stock_names as SN
 from collect import trading_days
 
 EOK = 1e8   # 억
@@ -25,7 +26,14 @@ sec = load("sectors.json")        # {종목: {code,sector,market}}
 px  = load("krx_px.json")         # {ymd: {종목: 종가}}
 DAYS = [d.strftime("%Y%m%d") for d in trading_days() if d.strftime("%Y%m%d") in krx]
 from universe import ACTIVE_PDF, is_kosdaq_passive, is_kosdaq_active
-from themes import theme_of
+from themes import theme_of, OVERRIDE
+
+# 회사 이름이 바뀐 종목은 지금 이름 하나로 읽는다. 업종과 테마도 옛 이름으로 찾아 둔 것을 잇는다.
+pdf = {eid: {y: SN.current(m or {}) for y, m in d.items()} for eid, d in pdf.items()}
+px = {y: SN.current(m) for y, m in px.items()}
+for _old, _new in SN.aliases().items():
+    if (sec.get(_old) or {}).get("sector") and not (sec.get(_new) or {}).get("sector"): sec[_new] = sec[_old]
+    if _old in OVERRIDE: OVERRIDE.setdefault(_new, OVERRIDE[_old])
 
 def classify(code, nm):
     """① 대상 여부와 그룹. 코스닥 패시브 / 코스닥액티브(바이오·커버드콜 제외)."""
@@ -117,7 +125,8 @@ from universe import passive_kind, active_groups, PASSIVE_MIN_AUM
 
 def _load_snap():
     try:
-        with open(os.path.join(os.path.dirname(HERE), "snapshots.json"), encoding="utf-8") as f: return json.load(f)
+        with open(os.path.join(os.path.dirname(HERE), "snapshots.json"), encoding="utf-8") as f: snap = json.load(f)
+        return {k: {y: SN.current(m or {}) for y, m in d.items()} for k, d in snap.items()}
     except (OSError, ValueError):
         return {}
 SNAP = _load_snap()
