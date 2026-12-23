@@ -8,11 +8,14 @@
 모드 (환경 변수 INS_MODE)
   send     (기본) 가져가서 수급방(TELEGRAM_CHAT_ID2)에 올린다. 주말, 휴장일은 건너뛴다.
   dm_test  점검: 오늘 보관된 그림을 내 DM(TELEGRAM_DM_ID)으로만 보낸다. 가져가지 않고(상태 안 바뀜) 방에는 안 나간다.
-  check    읽기만: 보관 상태와 그림 모양, 봇2 의 수급방 권한(getChat, getChatMember)을 본다. 아무것도 올리지 않고 상태도 안 바꾼다.
+  check    읽기만: 보관 상태와 그림 모양, 봇2 의 수급방 권한(getChat, getChatMember)을 본다. 방에는 아무것도 올리지 않고 상태도 안 바꾼다.
+           끊김 확인(find_sent)도 점검한다: 내 DM 에 확인용 글을 소리 없이 보냈다가 바로 지운다(2026-12-24).
 
   (환경 변수 INS_WAIT=1 이면 send 모드에서 보관이 아직 없을 때 KST 08:35 까지 30초마다 다시 본다. 매일 07:05 에 깨워지는 daily.yml 의 ins 잡이 쓴다, 2026-12-11)
   (환경 변수 INS_CHANNEL=supply_frgn 이면 외국인 상위 20 그림(워커 보관 키 supply_frgn)을 같은 방식으로 올린다. 없으면 supply(기관). 2026-12-17 사용자 '수급방에 외국인 나오게'.
    supply_kospi, supply_kospi_frgn 이면 코스피 기관, 외국인 상위 20. 2026-12-22 사용자 '코스피도 만들어서 똑같이 올려')
+보내는 도중 연결이 끊겨 갔는지 모를 때(2026-12-24 07:06 에 코스닥 기관 그림이 이렇게 빠졌다): find_sent() 가 글 번호로 정말 올라갔는지 보고,
+안 올라갔으면 같은 실행에서 다시 올린다. 확인하지 못했을 때만 예전처럼 멈추고 알린다(같은 그림이 두 번 올라가지 않게).
 끝 코드: 0 = 할 일 없음 또는 올림, 1 = 사람이 봐야 함(못 올림, 갔는지 모름, 08:35 이후인데 보관이 없음, 설정 없음). 1 이면 내 DM 에도 한 줄(TELEGRAM_DM_ID 가 있을 때).
 비밀 값(토큰)은 로그, 워커 보고, DM 어디에도 찍지 않는다(찍을 글은 safe() 로 가린다).
 """
@@ -36,7 +39,12 @@ FINAL_MIN = 8 * 60 + 35          # KST 08:35 이후에도 보관이 없으면 �
 LEASE_SEC = 300
 POLL_SEC = 30                    # INS_WAIT 모드: 보관이 생겼는지 다시 보는 간격(보관이 없을 때 claim 은 읽기만 한다)
 WAIT_MAX_POLLS = 400             # 시계가 이상해도 끝나게 하는 상한(08:35 까지 30초 간격이면 약 180번)
-SEND_TRIES = 3                   # 분명히 안 갔을 때(429, 연결 전 실패) 한 실행 안에서 최대 시도
+SEND_TRIES = 3                   # 분명히 안 갔을 때(429, 연결 전 실패, 끊겼지만 안 올라간 것을 확인) 한 실행 안에서 최대 시도
+CHECK_WAIT_SEC = 15              # 연결이 끊긴 뒤 글이 늦게 붙을 수 있어 이만큼 기다렸다가 확인한다
+CHECK_AGAIN_SEC = 20             # 안 올라간 것으로 보여도 이만큼 더 기다려 한 번 더 본다. 두 번 다 없을 때만 다시 올린다
+CHECK_BACK = 20                  # 확인용 글 번호에서 거꾸로 이만큼까지 본다
+CHECK_OLD = 2                    # 이번보다 먼저 올린 봇 그림이 이만큼 나오면 멈춘다(하나는 누가 옛 그림을 방에 다시 옮긴 것일 수 있다)
+CHECK_HTTP = (5, 15)             # 확인할 때 쓰는 연결, 응답 제한(초). 임대(LEASE_SEC) 안에 끝나게 짧게 둔다
 PNG_MAX = 10 * 1024 * 1024
 CAPTION_MAX = 1024
 
@@ -158,10 +166,10 @@ def classify_tg(status: int, body, exc: Exception | None):
     return ("unknown", f"HTTP {status} {desc}".strip())
 
 
-def tg_call(cfg: Cfg, http, method: str, data: dict, files=None):
+def tg_call(cfg: Cfg, http, method: str, data: dict, files=None, wait=(10, 60)):
     """(상태코드, JSON 또는 None, 예외 또는 None). 토큰이 든 주소는 밖으로 안 새게 예외 글도 safe() 로만 쓴다."""
     try:
-        r = http.request("POST", f"https://api.telegram.org/bot{cfg.tok}/{method}", data=data, files=files, headers={"User-Agent": UA}, timeout=(10, 60))
+        r = http.request("POST", f"https://api.telegram.org/bot{cfg.tok}/{method}", data=data, files=files, headers={"User-Agent": UA}, timeout=wait)
         try:
             j = r.json()
         except Exception:  # noqa: BLE001
@@ -202,6 +210,90 @@ def dm_alert(cfg: Cfg, http, text: str) -> None:
             log(f"내 DM 알림 실패 HTTP {st} {desc}{type(ex).__name__ if ex else ''} (봇2 와 대화를 시작했는지 확인. 저장소 실패 메일만 간다)")
     except Exception as ex:  # noqa: BLE001
         log(f"내 DM 알림 실패 {type(ex).__name__}")
+
+
+def other_images(cfg: Cfg, http, sleep):
+    """오늘 다른 그림들의 (글 번호 모음, 결과가 아직 안 정해진 그림이 있는지). 못 읽으면 None"""
+    nums, pending = set(), False
+    for key in CHANNELS:
+        if key == cfg.channel:
+            continue
+        st, j = worker(cfg, http, "GET", f"/api/ingest/chanstash?channel={key}", tries=2, sleep=sleep)
+        if st != 200 or not isinstance(j, dict) or not j.get("ok"):
+            return None
+        t = j.get("today") or {}
+        if isinstance(t.get("message_id"), int):
+            nums.add(t["message_id"])
+        pending = pending or t.get("state") in ("claimed", "unknown")
+    return nums, pending
+
+
+def find_sent(cfg: Cfg, http, since: float, sleep=time.sleep):
+    """보낸 뒤 연결이 끊겼을 때 수급방에 정말 올라갔는지 본다. ('yes', 글 번호) | ('no', None) | ('dunno', 까닭)
+    봇의 개인 대화와 일반 단체방(group)은 글 번호를 함께 쓴다(12-15 글 405, 12-16 새벽 DM 알림, 12-16 글 407 로 확인). 그래서 내 DM 에 확인용 글을
+    하나 보내 지금 번호를 알아내고, 그 앞 번호부터 거꾸로 수급방 글을 내 DM 으로 옮겨 본다. 이번에 보낸 때부터 뒤에 올라온 봇의 그림이면 올라간 것,
+    그 전에 올라온 봇의 그림만 나오면 안 올라간 것이다. 다른 사람 글은 판단에 안 쓴다(전달된 글의 시각은 원문 시각이다).
+    확인용 글과 옮겨 온 글은 소리 없이 보내고 바로 지운다. 하나라도 애매하면 dunno 로 두어 예전처럼 멈추고 알린다."""
+    if not (cfg.tok and cfg.dm):
+        return "dunno", "내 DM 설정이 없음"
+    st, j, _ = tg_call(cfg, http, "getChat", {"chat_id": cfg.chat}, wait=CHECK_HTTP)
+    room = (j.get("result") or {}) if st == 200 and isinstance(j, dict) else {}
+    if room.get("type") != "group":
+        return "dunno", f"방 종류를 못 읽었거나 일반 단체방이 아님(HTTP {st})"
+    if room.get("has_protected_content"):
+        return "dunno", "방이 글 옮기기를 막아 둠"
+    st, j, _ = tg_call(cfg, http, "sendMessage", {"chat_id": cfg.dm, "disable_notification": "true",
+                                                   "text": "수급방에 그림이 올라갔는지 확인하고 있습니다. 이 글은 곧 지워집니다."}, wait=CHECK_HTTP)
+    res = (j.get("result") or {}) if st == 200 and isinstance(j, dict) else {}
+    probe = res.get("message_id")
+    if not isinstance(probe, int):
+        return "dunno", f"확인용 글을 못 보냄(HTTP {st})"
+    me = cfg.tok.split(":", 1)[0]
+    trash, old = [probe], 0
+    try:
+        if not isinstance(res.get("date"), (int, float)):
+            return "dunno", "텔레그램 시각을 못 읽음"
+        first = since - (time.time() - res["date"]) - 1   # 이번 그림이라면 가질 수 있는 가장 이른 시각(확인용 글로 러너와 텔레그램 시계 차이를 맞춘다)
+        for mid in range(probe - 1, max(0, probe - 1 - CHECK_BACK), -1):
+            st, j, ex = tg_call(cfg, http, "forwardMessage", {"chat_id": cfg.dm, "from_chat_id": cfg.chat, "message_id": mid, "disable_notification": "true"}, wait=CHECK_HTTP)
+            m = j.get("result") if isinstance(j, dict) else None
+            if st == 200 and isinstance(m, dict):
+                if isinstance(m.get("message_id"), int):
+                    trash.append(m["message_id"])
+                org = m.get("forward_origin") if isinstance(m.get("forward_origin"), dict) else {}
+                who = org.get("sender_user") or m.get("forward_from") or {}
+                if not org and not who:
+                    return "dunno", "앞 글이 누구 것인지 못 읽음"
+                if str(who.get("id")) != me or not (m.get("photo") or m.get("document")):
+                    continue                          # 다른 사람 글이거나 그림이 아님
+                when = org.get("date") or m.get("forward_date")
+                if not isinstance(when, (int, float)):
+                    return "dunno", "앞 그림의 시각을 못 읽음"
+                if when < first:
+                    old += 1
+                    if old >= CHECK_OLD:
+                        return "no", None
+                    continue
+                # 이번에 보낸 때부터 뒤에 올라온 봇 그림. 다른 실행이 그 사이 올린 다른 그림이 아닌지 지금 상태로 가린다
+                # (어느 실행이든 올리기 전에 claimed 가 되고, 올린 뒤 번호를 적으므로 그림이 보이는 지금 읽으면 빠지는 것이 없다)
+                o = other_images(cfg, http, sleep)
+                if o is None:
+                    return "dunno", "오늘 올린 글 번호를 못 읽음"
+                if mid in o[0]:
+                    continue
+                return ("dunno", "다른 그림도 결과가 안 정해져 가리지 못함") if o[1] else ("yes", mid)
+            desc = str((j or {}).get("description") or "") if isinstance(j, dict) else ""
+            if st == 400 and re.search(r"not found|can.t be forwarded", desc, re.I):
+                continue                              # 내 DM 쪽 번호, 지워진 글, 입장이나 고정 같은 안내 글
+            return "dunno", f"앞 글을 못 봄(HTTP {st} {desc[:80]}{type(ex).__name__ if ex else ''})"
+        return ("no", None) if old else ("dunno", f"앞 글 {CHECK_BACK}개 안에 봇이 올린 그림이 없음")
+    finally:
+        for t in trash:
+            if tg_call(cfg, http, "deleteMessage", {"chat_id": cfg.dm, "message_id": t}, wait=CHECK_HTTP)[0] == 0:
+                break                                 # 연결이 안 되면 그만(남은 확인용 글은 해가 없다)
+
+
+ASK_AGAIN = "보내던 중 연결이 끊겨 올라갔는지 확인하지 못했습니다. 방에 그림이 없으면 클로드에게 '수급방 그림 다시 올려 줘'라고 말씀해 주십시오."
 
 
 # ── 모드 ────────────────────────────────────────────────────────────────
@@ -314,7 +406,7 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep, clock=None) -> int:
         if state == "unknown":
             log("이전에 올렸는지 모르는 상태(unknown) - 중복을 피해 다시 안 올림. 수급방을 확인하고 필요하면 워커 reset")
             if final:        # 마지막 회차는 한 번 더 알린다(앞 회차의 DM 이 못 갔을 수 있다)
-                return fail_out(cfg, http, "올라갔는지 모르는 상태(unknown)로 마지막 회차가 끝남. 수급방을 보고 없으면 워커 reset")
+                return fail_out(cfg, http, ASK_AGAIN)
             return 0
         if state == "exhausted":
             return fail_out(cfg, http, f"가져가 올리기를 {c.get('tries')}번 실패해 멈춤(워커 reset 으로 다시 열 수 있음)")
@@ -331,7 +423,20 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep, clock=None) -> int:
             return fail_out(cfg, http, "TELEGRAM_TOKEN2 또는 TELEGRAM_CHAT_ID2 설정이 없음")
         attempt += 1
         # 12-09 사용자 '밑에 글자 대신 이미지만': 수급방에는 그림만 올린다(보관된 설명 글은 쓰지 않음).
+        t0 = time.time()
         res = tg_send_png(cfg, http, cfg.chat, png, "")
+        if res[0] == "unknown":                     # 연결이 끊겨 갔는지 모름: 글 번호로 확인해 안 갔으면 다시 올린다(2026-12-24)
+            log(f"올라갔는지 모름: {res[1]} - 글 번호로 확인")
+            sleep(CHECK_WAIT_SEC)
+            got, info = find_sent(cfg, http, t0, sleep)
+            if got == "no":
+                sleep(CHECK_AGAIN_SEC)
+                got, info = find_sent(cfg, http, t0, sleep)
+            log(f"확인 결과: {'올라가 있음' if got == 'yes' else '안 올라감' if got == 'no' else '확인 못 함(' + str(info) + ')'}")
+            if got == "yes":
+                res = ("sent", info)
+            elif got == "no":
+                res = ("fail", f"{res[1]}, 방에 안 올라간 것을 확인함", 5)
         if res[0] == "sent":
             log(f"수급방에 올림(message_id {res[1]})")
             if not report_done(cfg, http, c, "sent", mid=res[1], sleep=sleep):
@@ -340,7 +445,7 @@ def run_send(cfg: Cfg, http, now: dt.datetime, sleep, clock=None) -> int:
         if res[0] == "unknown":
             log(f"올라갔는지 모름: {res[1]}")
             report_done(cfg, http, c, "unknown", error=res[1], sleep=sleep)
-            return fail_out(cfg, http, f"수급방에 올라갔는지 모름({res[1]}). 다시 안 올림. 수급방을 보고 없으면 워커 reset")
+            return fail_out(cfg, http, ASK_AGAIN)
         why, wait = res[1], res[2]
         log(f"못 올림({attempt}/{SEND_TRIES}): {why}")
         report_done(cfg, http, c, "fail", error=why, sleep=sleep)
@@ -424,6 +529,10 @@ def run_check(cfg: Cfg, http, sleep) -> int:
         can = False
     # 저장소가 공개라 Actions 로그도 공개다. 방 이름, 봇 이름은 찍지 않는다.
     log(f"수급방 확인: 종류 {chat.get('type')}, 봇2 상태 {mem.get('status')}, 글 올리기 권한 {can}")
+    if cfg.dm:      # 끊김 확인 기능 점검(2026-12-24): 방에는 안 올리고 내 DM 에서만 해 본다
+        a = find_sent(cfg, http, time.time(), sleep)                   # 방금 올린 것이 없으니 no 가 맞는 답
+        b = find_sent(cfg, http, time.time() - 3 * 86400, sleep)       # 사흘 안에 올린 이 그림을 찾으라면 yes 와 이 그림의 글 번호가 맞는 답
+        log(f"끊김 확인 점검: 방금 올린 것으로 물으면 {a[0]}{' ' + str(a[1]) if a[1] else ''}, 사흘 안에 올린 것으로 물으면 {b[0]}{' ' + str(b[1]) if b[1] else ''}")
     return rc if can else 1
 
 
