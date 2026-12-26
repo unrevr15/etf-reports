@@ -1185,9 +1185,9 @@
 "market": "KOSDAQ"
 },
 "동국제약": {
-"code": "086450",
+"code": null,
 "sector": null,
-"market": "KOSDAQ"
+"market": null
 },
 "에이엘로봇": {
 "code": "471800",
@@ -1326,6 +1326,21 @@
 },
 "하이젠알앤엠": {
 "code": "160190",
+"sector": null,
+"market": "KOSDAQ"
+},
+"DK센텔리안": {
+"code": "086450",
+"sector": null,
+"market": "KOSDAQ"
+},
+"인바디": {
+"code": "041830",
+"sector": null,
+"market": "KOSDAQ"
+},
+"페스카로": {
+"code": "0015S0",
 "sector": null,
 "market": "KOSDAQ"
 }
