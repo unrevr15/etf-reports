@@ -150,6 +150,23 @@ jobs:
           INS_WAIT: "1"
         run: python -u cloud/send_ins_ch2.py
 
+      # 2026-12-28 사용자 요청: 기관 5일 바로 다음에 코스닥 기관 2일 순매수 상위 20(NCP 가 같은 07:06 실행에서 기관 5일 바로 뒤에 보관, 워커 키 supply_ins2).
+      # INS_WAIT 를 일부러 뺐다: 넣으면 2일 그림이 없는 날 08:35 까지 기다리느라 뒤의 세 장이 늦어진다. 이때 없으면 ins_ch2.yml 이 올린다.
+      # 서버에서 ADM_CHANNEL_INS2=off 나 ADM_CHANNEL_SUPPLY_INS2=off 로 끄면 ins_ch2.yml 이 그림이 없다고 알리므로 두 파일의 이 단계도 같이 지운다.
+      - name: 수급방 기관 2일 상위 20 (기관 5일 다음)
+        if: ${{ !cancelled() }}
+        env:
+          TZ: Asia/Seoul
+          PYTHONUNBUFFERED: "1"
+          TELEGRAM_TOKEN2: ${{ secrets.TELEGRAM_TOKEN2 }}
+          TELEGRAM_CHAT_ID2: ${{ secrets.TELEGRAM_CHAT_ID2 }}
+          TELEGRAM_DM_ID: ${{ secrets.TELEGRAM_DM_ID }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL || 'https://blog-dashboard.memchipdash.workers.dev' }}
+          DASHBOARD_TOKEN: ${{ secrets.DASHBOARD_TOKEN }}
+          INS_MODE: send
+          INS_CHANNEL: supply_ins2
+        run: python -u cloud/send_ins_ch2.py
+
       # 2026-12-17 사용자 '수급방에 외국인 나오게': 기관 다음에 외국인 상위 20(NCP 가 같은 07:06 실행에서 기관 바로 뒤에 보관, 워커 키 supply_frgn).
       # 기관 단계가 실패해도 돈다. 서버에서 ADM_CHANNEL_SUPPLY_FRGN=off 로 끄면 08:35 까지 기다린 뒤 실패 알림이 가므로 이 단계도 같이 지운다.
       - name: 수급방 외국인 상위 20 (기관 다음)

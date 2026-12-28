@@ -31,7 +31,7 @@ import time
 
 import requests
 
-CHANNELS = {"supply": "기관 상위 20", "supply_frgn": "외국인 상위 20",
+CHANNELS = {"supply": "기관 상위 20", "supply_ins2": "기관 2일 상위 20", "supply_frgn": "외국인 상위 20",
             "supply_kospi": "코스피 기관 상위 20", "supply_kospi_frgn": "코스피 외국인 상위 20"}   # 워커 보관 키 -> 알림에 쓰는 이름. INS_CHANNEL 로 고른다(기본 supply)
 UA = "etf-reports-ins-ch2/1"
 KST = dt.timezone(dt.timedelta(hours=9))
