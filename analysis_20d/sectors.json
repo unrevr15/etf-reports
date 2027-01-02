@@ -1343,5 +1343,30 @@
 "code": "0015S0",
 "sector": null,
 "market": "KOSDAQ"
+},
+"RF시스템즈": {
+"code": "474610",
+"sector": null,
+"market": "KOSDAQ"
+},
+"디티에스": {
+"code": "0015M0",
+"sector": null,
+"market": "KOSDAQ"
+},
+"쏠리드": {
+"code": "050890",
+"sector": null,
+"market": "KOSDAQ"
+},
+"큐렉소": {
+"code": "060280",
+"sector": null,
+"market": "KOSDAQ"
+},
+"티앤이코리아": {
+"code": "0053F0",
+"sector": null,
+"market": "KOSDAQ"
 }
 }
